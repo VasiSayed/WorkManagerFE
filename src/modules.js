@@ -13,6 +13,7 @@ export const MODULES = [
       { path: "/dashboard", icon: "home", label: "Dashboard" },
       { path: "/tasks", icon: "tasks", label: "Tasks" },
       { path: "/timesheet", icon: "clock", label: "Timesheet", end: true },
+      { path: "/timesheet/add", icon: "plus", label: "Add time" },
       { path: "/timesheet/paste", icon: "clipboard", label: "Paste & PDF" },
       { path: "/meetings", icon: "calendar", label: "Meetings / MOM" },
       { path: "/notes", icon: "note", label: "Notes" },

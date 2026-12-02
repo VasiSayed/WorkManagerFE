@@ -32,11 +32,44 @@
 .ts-err { display: grid; gap: 4px; padding: 10px 12px; border-radius: 12px; background: var(--fi-err-bg); color: var(--fi-err); font-size: 13px; }
 .ts-err li { overflow-wrap: anywhere; }
 
+/* Views */
+.ts-views { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 4px; border-radius: 14px; background: #fff; border: 1px solid var(--fi-border); }
+.ts-view { min-height: 44px; border: 0; border-radius: 10px; background: transparent; color: var(--fi-muted); font: inherit; font-size: 14px; font-weight: 700;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; cursor: pointer; }
+.ts-view[aria-selected="true"] { background: #1B2A4A; color: #fff; }
+.ts-entry-btn { width: 100%; text-align: left; font: inherit; cursor: pointer; }
+.ts-entry-btn:active { background: var(--fi-soft); }
+
+/* Kanban: one column per project. Stacked on phones, side by side on wider screens. */
+.ts-board { display: grid; gap: 12px; align-items: start; }
+.ts-col { background: #F1F5F9; border-radius: 16px; padding: 10px; min-width: 0; }
+.ts-col-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 4px 4px 10px; }
+.ts-col-head strong { color: #1B2A4A; font-size: 15px; overflow-wrap: anywhere; }
+.ts-col-head span { color: var(--fi-muted); font-size: 12px; font-weight: 700; white-space: nowrap; }
+.ts-col-body { display: grid; gap: 8px; }
+.ts-card { display: grid; gap: 6px; text-align: left; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--fi-border); background: #fff; font: inherit; cursor: pointer; min-width: 0; }
+.ts-card:hover { border-color: #C9A84C; }
+.ts-card-desc { font-size: 13px; color: #334155; white-space: pre-wrap; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* Calendar: month grid, colour = hours logged */
+.ts-cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.ts-cal-dow { text-align: center; font-size: 11px; font-weight: 800; color: var(--fi-muted); padding: 4px 0; }
+.ts-cal-day { position: relative; min-height: 52px; padding: 4px; border-radius: 10px; border: 1px solid var(--fi-border); background: #fff;
+  font: inherit; cursor: pointer; display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; min-width: 0; }
+.ts-cal-day[aria-pressed="true"] { border-color: #1B2A4A; box-shadow: 0 0 0 2px #1B2A4A inset; }
+.ts-cal-num { font-size: 12px; font-weight: 700; color: #334155; }
+.ts-cal-hours { font-size: 12px; font-weight: 800; color: #1B2A4A; }
+.ts-cal-count { position: absolute; top: 4px; right: 5px; font-size: 10px; color: var(--fi-muted); }
+
 @media (min-width: 640px) {
   .ts-totals { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .ts-quick-row.ts-3 { grid-template-columns: 160px minmax(0, 1fr) 200px; }
+  .ts-quick-row.ts-3 { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
 }
 @media (min-width: 769px) {
   .ts-table-wrap { display: block; }
   .ts-cards { display: none; }
+  .ts-board { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+  .ts-cal-day { min-height: 84px; padding: 6px 8px; }
+  .ts-cal-num, .ts-cal-hours { font-size: 14px; }
 }

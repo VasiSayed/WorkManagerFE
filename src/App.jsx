@@ -35,7 +35,7 @@ import {
 } from './pages/IntegratedPages';
 import ModuleHome from './pages/ModuleHome';
 import AccessPage from './pages/AccessPage';
-import { TimesheetPage, TimesheetPastePage } from './pages/timesheet/TimesheetPages';
+import { TimesheetAddPage, TimesheetPage, TimesheetPastePage } from './pages/timesheet/TimesheetPages';
 import BoxPage from './pages/findit/BoxPage';
 import {
   FindItBoxes, FindItCreate, FindItFamily, FindItHome, FindItPrint, FindItPurposes, FindItScan, QrLanding,
@@ -94,6 +94,7 @@ function App() {
         <Route path="/tasks/:id/edit" element={<ProtectedLayout><TaskDetailPage /></ProtectedLayout>} />
 
         <Route path="/timesheet" element={<ProtectedLayout><TimesheetPage /></ProtectedLayout>} />
+        <Route path="/timesheet/add" element={<ProtectedLayout><TimesheetAddPage /></ProtectedLayout>} />
         <Route path="/timesheet/paste" element={<ProtectedLayout><TimesheetPastePage /></ProtectedLayout>} />
 
         <Route path="/meetings" element={<ProtectedLayout><MeetingListPage /></ProtectedLayout>} />

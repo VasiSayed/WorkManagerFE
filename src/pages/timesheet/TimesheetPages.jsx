@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { apiRequest, authFetch, getErrorMessage, normalizeList } from '../../api/client';
 import { Icon } from '../../components/Icons';
+import { Sheet } from '../findit/common';
 import '../findit/findit.css';
 import './timesheet.css';
 
@@ -173,20 +174,296 @@ function EntryForm({ entry, projects, onSaved, onCancel }) {
   );
 }
 
-/* ── Main timesheet page ── */
+/* ── Add time (many tasks for one day) ── */
+
+const shiftIso = (isoDate, days) => { const [y, m, d] = isoDate.split('-').map(Number); return iso(new Date(y, m - 1, d + days)); };
+const newRow = (project = '') => ({ key: Math.random().toString(36).slice(2), project, description: '', minutes: 0, custom: false, h: '', m: '' });
+
+function TimeChooser({ row, onChange }) {
+  return (
+    <div className="fi-field">
+      <span className="fi-label">Time {row.minutes > 0 && <span className="fi-muted">· {fmt(row.minutes)}</span>}</span>
+      <div className="ts-time-chips">
+        {TIME_CHIPS.map(([label, m]) => (
+          <button key={label} type="button" className="fi-chip" aria-pressed={!row.custom && row.minutes === m}
+            onClick={() => onChange({ minutes: m, custom: false, h: String(Math.floor(m / 60)), m: String(m % 60) })}>{label}</button>
+        ))}
+        <button type="button" className="fi-chip" aria-pressed={row.custom} onClick={() => onChange({ custom: true })}>Other</button>
+      </div>
+      {row.custom && (
+        <div className="ts-quick-row" style={{ marginTop: 6 }}>
+          <input className="fi-input" type="number" inputMode="numeric" min="0" max="24" placeholder="Hours" aria-label="Hours" value={row.h}
+            onChange={(e) => onChange({ h: e.target.value, minutes: (Number(e.target.value) || 0) * 60 + (Number(row.m) || 0) })} />
+          <input className="fi-input" type="number" inputMode="numeric" min="0" max="59" placeholder="Minutes" aria-label="Minutes" value={row.m}
+            onChange={(e) => onChange({ m: e.target.value, minutes: (Number(row.h) || 0) * 60 + (Number(e.target.value) || 0) })} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function TimesheetAddPage() {
+  const [params] = useSearchParams();
+  const startDate = /^\d{4}-\d{2}-\d{2}$/.test(params.get('date') || '') ? params.get('date') : todayIso();
+  const [date, setDate] = useState(startDate);
+  const [employee, setEmployee] = useState(() => store('ts_last_employee'));
+  const [rows, setRows] = useState(() => [newRow(store('ts_last_project'))]);
+  const [projects, setProjects] = useState([]);
+  const [dayTotal, setDayTotal] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [msg, setMsg] = useState('');
+
+  useEffect(() => { ts.projects().then(setProjects).catch(() => {}); }, []);
+  const loadDay = () => ts.summary({ period: 'range', date_from: date, date_to: date }).then(setDayTotal).catch(() => setDayTotal(null));
+  useEffect(() => { void loadDay(); }, [date]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const update = (key, patch) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)));
+  const rowValid = (r) => r.project.trim() && r.description.trim() && r.minutes > 0 && r.minutes <= 1440 && (!r.custom || Number(r.m || 0) < 60);
+  const filled = rows.filter((r) => r.project.trim() || r.description.trim() || r.minutes);
+  const ready = filled.length > 0 && filled.every(rowValid);
+  const total = filled.reduce((s, r) => s + (r.minutes || 0), 0);
+  const recent = projects.slice(0, 8);
+
+  const save = async () => {
+    setBusy(true); setError(''); setMsg('');
+    let saved = 0;
+    try {
+      for (const r of filled) {
+        await ts.save({ date, project: r.project.trim(), description: r.description, minutes: r.minutes, employee: employee.trim() });
+        saved += 1;
+      }
+      store('ts_last_project', filled[filled.length - 1].project.trim());
+      store('ts_last_employee', employee.trim());
+      setMsg(`Saved ${saved} entr${saved === 1 ? 'y' : 'ies'} · ${fmt(total)} on ${mdy(date)}`);
+      setRows([newRow(filled[filled.length - 1].project.trim())]);
+      ts.projects().then(setProjects).catch(() => {});
+      loadDay();
+    } catch (err) {
+      setError(`${saved ? `${saved} saved, then: ` : ''}${getErrorMessage(err)}`);
+      setRows((rs) => rs.filter((r) => !filled.slice(0, saved).includes(r)));
+    } finally { setBusy(false); }
+  };
+
+  return (
+    <div className="fi ts fi-stack" style={{ maxWidth: 760 }}>
+      <div className="fi-head" style={{ marginBottom: 0 }}>
+        <div><h1 className="fi-title">Add time</h1><p className="fi-sub">Pick the day, then add one row per task.</p></div>
+        <Link to="/timesheet" className="fi-btn fi-btn-sm"><Icon name="arrowLeft" size={15} /> Timesheet</Link>
+      </div>
+
+      <div className="fi-card fi-stack" style={{ gap: 10 }}>
+        <div className="fi-chips" role="group" aria-label="Day">
+          <button type="button" className="fi-chip" aria-pressed={date === todayIso()} onClick={() => setDate(todayIso())}>Today</button>
+          <button type="button" className="fi-chip" aria-pressed={date === shiftIso(todayIso(), -1)} onClick={() => setDate(shiftIso(todayIso(), -1))}>Yesterday</button>
+          <button type="button" className="fi-chip" onClick={() => setDate(shiftIso(date, -1))} aria-label="Previous day">‹ Prev</button>
+          <button type="button" className="fi-chip" onClick={() => setDate(shiftIso(date, 1))} aria-label="Next day">Next ›</button>
+        </div>
+        <div className="ts-quick-row">
+          <Field label="Date"><input className="fi-input" type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} /></Field>
+          <Field label="Your name (optional)"><input className="fi-input" value={employee} onChange={(e) => setEmployee(e.target.value)} placeholder="Employee" /></Field>
+        </div>
+        <div className="fi-muted">
+          {weekday(date)}, {mdy(date)} · already logged: <strong style={{ color: '#1B2A4A' }}>{dayTotal ? dayTotal.grand_total : '…'}</strong>
+          {dayTotal?.entries ? ` (${dayTotal.entries} entr${dayTotal.entries === 1 ? 'y' : 'ies'})` : ''}
+        </div>
+      </div>
+
+      {error && <div className="fi-error">{error}</div>}
+      {msg && <div className="fi-ok-msg">{msg} · <Link to="/timesheet" className="fi-link">View timesheet</Link></div>}
+
+      {rows.map((r, i) => (
+        <div key={r.key} className="fi-card fi-stack" style={{ gap: 10 }}>
+          <div className="fi-row" style={{ justifyContent: 'space-between' }}>
+            <strong style={{ color: '#1B2A4A' }}>Task {i + 1}</strong>
+            {rows.length > 1 && <button type="button" className="fi-link" style={{ color: '#B91C1C' }} onClick={() => setRows((rs) => rs.filter((x) => x.key !== r.key))}>Remove</button>}
+          </div>
+          <Field label="Project">
+            <input className="fi-input" list="ts-projects" value={r.project} onChange={(e) => update(r.key, { project: e.target.value })} placeholder="Type or tap below" />
+          </Field>
+          {recent.length > 0 && (
+            <div className="ts-time-chips" style={{ marginTop: -4 }}>
+              {recent.map((p) => <button key={p} type="button" className="fi-chip" aria-pressed={r.project === p} onClick={() => update(r.key, { project: p })}>{p}</button>)}
+            </div>
+          )}
+          <Field label="What did you do?">
+            <textarea className="fi-textarea" style={{ minHeight: 80 }} value={r.description} onChange={(e) => update(r.key, { description: e.target.value })} placeholder="Task description" />
+          </Field>
+          <TimeChooser row={r} onChange={(patch) => update(r.key, patch)} />
+        </div>
+      ))}
+      <datalist id="ts-projects">{projects.map((p) => <option key={p} value={p} />)}</datalist>
+
+      <button type="button" className="fi-btn fi-btn-block" onClick={() => setRows((rs) => [...rs, newRow(rs[rs.length - 1]?.project || '')])}>
+        <Icon name="plus" size={16} /> Add another task
+      </button>
+
+      <div className="fi-bottom-bar" style={{ alignItems: 'center' }}>
+        <span style={{ flex: '0 0 auto', fontSize: 13 }}><span className="fi-muted">Total</span><br /><strong style={{ color: '#1B2A4A' }}>{fmt(total)}</strong></span>
+        <button type="button" className="fi-btn fi-btn-dark" disabled={!ready || busy} onClick={save}>
+          {busy ? 'Saving…' : `Save ${filled.length || ''} entr${filled.length === 1 ? 'y' : 'ies'}`}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/* ── Timesheet list: table, kanban and calendar views ── */
+
+const VIEWS = [['table', 'Table', 'tasks'], ['kanban', 'Kanban', 'grid'], ['calendar', 'Calendar', 'calendar']];
+
+function EntryActions({ row, onEdit }) {
+  return <button type="button" className="fi-btn fi-btn-sm" onClick={() => onEdit(row)}><Icon name="edit" size={14} /> Edit</button>;
+}
+
+function TableView({ rows, total, onEdit }) {
+  const days = useMemo(() => {
+    const groups = [];
+    rows.forEach((r) => { const last = groups[groups.length - 1]; if (last && last.date === r.date) last.rows.push(r); else groups.push({ date: r.date, rows: [r] }); });
+    return groups;
+  }, [rows]);
+  return (
+    <>
+      <div className="ts-table-wrap">
+        <table className="ts-table">
+          <thead><tr><th>Date</th><th>Project</th><th>Task Description</th><th className="ts-num">Time Spent</th><th>Employee</th><th /></tr></thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.id}>
+                <td style={{ whiteSpace: 'nowrap' }}>{r.date_display}<div className="fi-muted" style={{ fontSize: 11 }}>{weekday(r.date)}</div></td>
+                <td><span className="ts-proj">{r.project}</span></td>
+                <td>{r.description}</td>
+                <td className="ts-num">{r.duration_display}</td>
+                <td>{r.employee || '—'}</td>
+                <td style={{ whiteSpace: 'nowrap', width: 1 }}><EntryActions row={r} onEdit={onEdit} /></td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot><tr><td colSpan={3}>Total</td><td className="ts-num">{total}</td><td colSpan={2} /></tr></tfoot>
+        </table>
+      </div>
+      <div className="ts-cards">
+        {days.map((day) => (
+          <div key={day.date}>
+            <div className="ts-day"><strong>{weekday(day.date)}, {day.rows[0].date_display}</strong><span className="fi-muted">{fmt(day.rows.reduce((s, r) => s + r.minutes, 0))}</span></div>
+            {day.rows.map((r) => (
+              <button key={r.id} type="button" className="ts-entry ts-entry-btn" onClick={() => onEdit(r)}>
+                <span style={{ minWidth: 0 }}><span className="ts-proj">{r.project}</span>{r.employee && <span className="fi-muted" style={{ marginLeft: 8 }}>{r.employee}</span>}</span>
+                <span className="ts-entry-time">{r.duration_display}</span>
+                <span className="ts-entry-desc">{r.description}</span>
+              </button>
+            ))}
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
+function KanbanView({ rows, onEdit }) {
+  const columns = useMemo(() => {
+    const map = new Map();
+    rows.forEach((r) => { if (!map.has(r.project)) map.set(r.project, []); map.get(r.project).push(r); });
+    return [...map.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([project, items]) => ({ project, items, minutes: items.reduce((s, r) => s + r.minutes, 0) }));
+  }, [rows]);
+  return (
+    <div className="ts-board">
+      {columns.map((col) => (
+        <section key={col.project} className="ts-col" aria-label={col.project}>
+          <header className="ts-col-head">
+            <strong>{col.project}</strong>
+            <span>{fmt(col.minutes)} · {col.items.length}</span>
+          </header>
+          <div className="ts-col-body">
+            {col.items.map((r) => (
+              <button key={r.id} type="button" className="ts-card" onClick={() => onEdit(r)}>
+                <span className="fi-row" style={{ justifyContent: 'space-between' }}>
+                  <span className="fi-muted" style={{ fontSize: 12 }}>{weekday(r.date)}, {r.date_display}</span>
+                  <strong style={{ color: '#1B2A4A', fontSize: 13 }}>{r.duration_display}</strong>
+                </span>
+                <span className="ts-card-desc">{r.description}</span>
+                {r.employee && <span className="fi-muted" style={{ fontSize: 12 }}>{r.employee}</span>}
+              </button>
+            ))}
+          </div>
+        </section>
+      ))}
+    </div>
+  );
+}
+
+function CalendarView({ rows, month, year, onMonth, onEdit }) {
+  const [picked, setPicked] = useState(null);
+  const byDate = useMemo(() => {
+    const map = {};
+    rows.forEach((r) => { (map[r.date] = map[r.date] || []).push(r); });
+    return map;
+  }, [rows]);
+  const first = new Date(year, month - 1, 1);
+  const lead = (first.getDay() + 6) % 7; // weeks start on Monday
+  const days = new Date(year, month, 0).getDate();
+  const cells = [...Array(lead).fill(null), ...Array.from({ length: days }, (_, i) => i + 1)];
+  const max = Math.max(60, ...Object.values(byDate).map((list) => list.reduce((s, r) => s + r.minutes, 0)));
+  const today = todayIso();
+  const pickedRows = picked ? byDate[picked] || [] : [];
+  useEffect(() => { setPicked(null); }, [month, year]);
+
+  return (
+    <div className="fi-stack">
+      <div className="fi-row" style={{ justifyContent: 'space-between' }}>
+        <button type="button" className="fi-btn fi-btn-sm" onClick={() => onMonth(-1)} aria-label="Previous month"><Icon name="arrowLeft" size={15} /></button>
+        <strong style={{ color: '#1B2A4A', fontSize: 16 }}>{MONTHS[month - 1]} {year}</strong>
+        <button type="button" className="fi-btn fi-btn-sm" onClick={() => onMonth(1)} aria-label="Next month"><Icon name="arrowRight" size={15} /></button>
+      </div>
+      <div className="ts-cal">
+        {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => <div key={d} className="ts-cal-dow">{d}</div>)}
+        {cells.map((day, i) => {
+          if (!day) return <div key={`b${i}`} />;
+          const key = `${year}-${pad(month)}-${pad(day)}`;
+          const list = byDate[key] || [];
+          const minutes = list.reduce((s, r) => s + r.minutes, 0);
+          const strength = minutes ? 0.12 + 0.55 * (minutes / max) : 0;
+          return (
+            <button key={key} type="button" className="ts-cal-day" aria-pressed={picked === key} onClick={() => setPicked(picked === key ? null : key)}
+              style={{ background: minutes ? `rgba(201,168,76,${strength})` : undefined, outline: key === today ? '2px solid #1B2A4A' : undefined }}
+              aria-label={`${MONTHS[month - 1]} ${day}: ${minutes ? fmt(minutes) : 'nothing logged'}`}>
+              <span className="ts-cal-num">{day}</span>
+              {minutes > 0 && <span className="ts-cal-hours">{(minutes / 60).toFixed(minutes % 60 ? 1 : 0)}h</span>}
+              {list.length > 0 && <span className="ts-cal-count">{list.length}</span>}
+            </button>
+          );
+        })}
+      </div>
+      {picked && (
+        <div className="fi-card fi-stack" style={{ gap: 8 }}>
+          <div className="fi-row" style={{ justifyContent: 'space-between' }}>
+            <strong style={{ color: '#1B2A4A' }}>{weekday(picked)}, {mdy(picked)} · {fmt(pickedRows.reduce((s, r) => s + r.minutes, 0))}</strong>
+            <Link to={`/timesheet/add?date=${picked}`} className="fi-btn fi-btn-sm"><Icon name="plus" size={14} /> Add time</Link>
+          </div>
+          {pickedRows.length === 0 ? <span className="fi-muted">Nothing logged this day.</span> : pickedRows.map((r) => (
+            <button key={r.id} type="button" className="ts-entry ts-entry-btn" onClick={() => onEdit(r)}>
+              <span><span className="ts-proj">{r.project}</span></span>
+              <span className="ts-entry-time">{r.duration_display}</span>
+              <span className="ts-entry-desc">{r.description}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function TimesheetPage() {
   const now = new Date();
+  const [view, setView] = useState(() => (['table', 'kanban', 'calendar'].includes(store('ts_view')) ? store('ts_view') : 'table'));
   const [period, setPeriod] = useState({ period: 'month', month: now.getMonth() + 1, year: now.getFullYear(), quick: 'this' });
   const [project, setProject] = useState('');
   const [search, setSearch] = useState('');
   const [term, setTerm] = useState('');
   const [rows, setRows] = useState([]);
   const [count, setCount] = useState(0);
-  const [next, setNext] = useState(null);
   const [summary, setSummary] = useState(null);
   const [projects, setProjects] = useState([]);
-  const [showAdd, setShowAdd] = useState(() => store('ts_show_add') !== 'no');
   const [editing, setEditing] = useState(null);
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
@@ -194,6 +471,16 @@ export function TimesheetPage() {
   const [msg, setMsg] = useState('');
 
   useEffect(() => { const t = setTimeout(() => setTerm(search.trim()), 300); return () => clearTimeout(t); }, [search]);
+  const chooseView = (v) => {
+    setView(v); store('ts_view', v);
+    // The calendar shows one month at a time.
+    if (v === 'calendar' && period.period !== 'month') setPeriod({ period: 'month', month: now.getMonth() + 1, year: now.getFullYear(), quick: 'this' });
+  };
+  const moveMonth = (delta) => {
+    const d = new Date(period.year, period.month - 1 + delta, 1);
+    const isThis = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth();
+    setPeriod({ period: 'month', month: d.getMonth() + 1, year: d.getFullYear(), quick: isThis ? 'this' : 'month' });
+  };
 
   const params = useMemo(() => {
     const p = { ...periodParams(period), search: term };
@@ -206,18 +493,12 @@ export function TimesheetPage() {
     if (!filtersReady) return;
     setLoading(true); setError('');
     try {
-      const [list, sum, names] = await Promise.all([ts.list({ ...params, page_size: 100 }), ts.summary(params), ts.projects()]);
-      setRows(normalizeList(list)); setCount(list.count ?? 0); setNext(list.next); setSummary(sum); setProjects(names);
+      const [list, sum, names] = await Promise.all([ts.list({ ...params, page_size: 500 }), ts.summary(params), ts.projects()]);
+      setRows(normalizeList(list)); setCount(list.count ?? 0); setSummary(sum); setProjects(names);
     } catch (err) { setError(getErrorMessage(err)); }
     finally { setLoading(false); }
   };
   useEffect(() => { void load(); }, [params]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const loadMore = async () => {
-    const url = new URL(next);
-    const page = await apiRequest(`${url.pathname.replace(/^.*?\/api/, '')}${url.search}`);
-    setRows((r) => [...r, ...normalizeList(page)]); setNext(page.next);
-  };
 
   const exportPdf = async () => {
     setExporting(true); setError('');
@@ -227,30 +508,18 @@ export function TimesheetPage() {
     } catch (err) { setError(err.message); }
     finally { setExporting(false); }
   };
-
   const remove = async (row) => {
     if (!window.confirm(`Delete this entry (${row.date_display}, ${row.duration_display})?`)) return;
-    try { await ts.remove(row.id); setMsg('Entry deleted'); await load(); } catch (err) { setError(getErrorMessage(err)); }
+    try { await ts.remove(row.id); setEditing(null); setMsg('Entry deleted'); await load(); } catch (err) { setError(getErrorMessage(err)); }
   };
-
-  const byDay = useMemo(() => {
-    const groups = [];
-    rows.forEach((r) => {
-      const last = groups[groups.length - 1];
-      if (last && last.date === r.date) last.rows.push(r); else groups.push({ date: r.date, rows: [r] });
-    });
-    return groups;
-  }, [rows]);
-
-  const toggleAdd = () => { setShowAdd((v) => { store('ts_show_add', v ? 'no' : 'yes'); return !v; }); };
   const activeFilters = Boolean(project || term);
 
   return (
     <div className="fi ts fi-stack">
       <div className="fi-head" style={{ marginBottom: 0 }}>
-        <div><h1 className="fi-title">Timesheet</h1><p className="fi-sub">Log your hours by project. Export exactly what you filter.</p></div>
+        <div><h1 className="fi-title">Timesheet</h1><p className="fi-sub">Your hours by project. Export gives exactly what you see.</p></div>
         <div className="fi-row">
-          <Link to="/timesheet/paste" className="fi-btn fi-btn-sm"><Icon name="clipboard" size={15} /> Paste & PDF</Link>
+          <Link to="/timesheet/add" className="fi-btn fi-btn-sm fi-btn-dark"><Icon name="plus" size={15} /> Add time</Link>
           <button type="button" className="fi-btn fi-btn-sm fi-btn-primary" onClick={exportPdf} disabled={exporting || !count}>
             <Icon name="download" size={15} /> {exporting ? 'Making PDF…' : 'Export PDF'}
           </button>
@@ -259,16 +528,8 @@ export function TimesheetPage() {
       {error && <div className="fi-error">{error}</div>}
       {msg && <div className="fi-ok-msg">{msg}</div>}
 
-      <div className="fi-card">
-        <button type="button" className="fi-row" onClick={toggleAdd} style={{ width: '100%', justifyContent: 'space-between', border: 0, background: 'none', padding: 0, cursor: 'pointer', font: 'inherit' }} aria-expanded={showAdd}>
-          <strong style={{ color: '#1B2A4A', fontSize: 15 }}><Icon name="plus" size={15} /> Add time</strong>
-          <span className="fi-muted">{showAdd ? 'Hide' : 'Show'}</span>
-        </button>
-        {showAdd && <div style={{ marginTop: 12 }}><EntryForm projects={projects} onSaved={(e) => { setMsg(`Added ${e.duration_display} on ${e.date_display}`); load(); }} /></div>}
-      </div>
-
       <div className="fi-card fi-stack" style={{ gap: 10 }}>
-        <PeriodPicker value={period} onChange={setPeriod} />
+        {view !== 'calendar' && <PeriodPicker value={period} onChange={setPeriod} />}
         <div className="ts-quick-row">
           <select className="fi-select" value={project} onChange={(e) => setProject(e.target.value)} aria-label="Project">
             <option value="">All projects</option>
@@ -280,58 +541,41 @@ export function TimesheetPage() {
       </div>
 
       {summary && (
-        <>
-          <div className="ts-totals">
-            <div className="ts-total"><small>Total · {periodLabel(period)}</small><b>{summary.grand_total}</b></div>
-            <div className="ts-total"><small>Entries</small><b>{summary.entries}</b></div>
-            <div className="ts-total"><small>Projects</small><b>{summary.projects.length}</b></div>
-            <div className="ts-total"><small>Days logged</small><b>{byDay.length}{next ? '+' : ''}</b></div>
-          </div>
-          {summary.projects.length > 1 && (
-            <div className="fi-chips" role="group" aria-label="Project totals">
-              {summary.projects.map((p) => (
-                <button key={p.project} type="button" className="fi-chip" aria-pressed={project === p.project} onClick={() => setProject(project === p.project ? '' : p.project)}>
-                  {p.project} · {p.duration}
-                </button>
-              ))}
-            </div>
-          )}
-        </>
-      )}
-
-      {loading && !rows.length ? <div className="fi-empty">Loading…</div> : rows.length === 0 ? (
-        <div className="fi-card fi-empty">No time logged {activeFilters ? 'for these filters' : 'in this period'}. Add an entry above, or paste a timesheet.</div>
-      ) : (
-        <div>
-          {byDay.map((day) => (
-            <div key={day.date}>
-              <div className="ts-day">
-                <strong>{weekday(day.date)}, {day.rows[0].date_display}</strong>
-                <span className="fi-muted">{fmt(day.rows.reduce((s, r) => s + r.minutes, 0))}</span>
-              </div>
-              {day.rows.map((r) => (editing === r.id ? (
-                <div key={r.id} className="fi-card" style={{ marginTop: 8 }}>
-                  <EntryForm entry={r} projects={projects} onCancel={() => setEditing(null)} onSaved={() => { setEditing(null); setMsg('Saved'); load(); }} />
-                </div>
-              ) : (
-                <div key={r.id} className="ts-entry">
-                  <span style={{ minWidth: 0 }}>
-                    <span className="ts-proj">{r.project}</span>
-                    {r.employee && <span className="fi-muted" style={{ marginLeft: 8 }}>{r.employee}</span>}
-                  </span>
-                  <span className="ts-entry-time">{r.duration_display}</span>
-                  <span className="ts-entry-desc">{r.description}</span>
-                  <span className="fi-row" style={{ gridColumn: '1 / -1', justifyContent: 'flex-end' }}>
-                    <button type="button" className="fi-btn fi-btn-sm" onClick={() => setEditing(r.id)}><Icon name="edit" size={14} /> Edit</button>
-                    <button type="button" className="fi-btn fi-btn-sm fi-btn-danger" onClick={() => remove(r)}><Icon name="trash" size={14} /></button>
-                  </span>
-                </div>
-              )))}
-            </div>
-          ))}
-          {next && <button type="button" className="fi-btn fi-btn-block" style={{ marginTop: 12 }} onClick={loadMore}>Show more ({count - rows.length} more)</button>}
+        <div className="ts-totals">
+          <div className="ts-total"><small>Total · {periodLabel(period)}</small><b>{summary.grand_total}</b></div>
+          <div className="ts-total"><small>Entries</small><b>{summary.entries}</b></div>
+          <div className="ts-total"><small>Projects</small><b>{summary.projects.length}</b></div>
+          <div className="ts-total"><small>Days logged</small><b>{new Set(rows.map((r) => r.date)).size}</b></div>
         </div>
       )}
+
+      <div className="ts-views" role="tablist" aria-label="View">
+        {VIEWS.map(([key, label, icon]) => (
+          <button key={key} type="button" role="tab" aria-selected={view === key} className="ts-view" onClick={() => chooseView(key)}>
+            <Icon name={icon} size={16} /> {label}
+          </button>
+        ))}
+      </div>
+
+      {loading && !rows.length ? <div className="fi-empty">Loading…</div> : (view !== 'calendar' && rows.length === 0) ? (
+        <div className="fi-card fi-empty">No time logged {activeFilters ? 'for these filters' : 'in this period'}. <Link to="/timesheet/add" className="fi-link">Add time</Link></div>
+      ) : view === 'table' ? (
+        <TableView rows={rows} total={summary?.grand_total || ''} onEdit={setEditing} />
+      ) : view === 'kanban' ? (
+        <KanbanView rows={rows} onEdit={setEditing} />
+      ) : (
+        <CalendarView rows={rows} month={period.month} year={period.year} onMonth={moveMonth} onEdit={setEditing} />
+      )}
+      {count > rows.length && <div className="fi-muted">Showing the first {rows.length} of {count}. Narrow the filters to see the rest.</div>}
+
+      <Sheet open={!!editing} title="Edit entry" onClose={() => setEditing(null)}>
+        {editing && (
+          <div className="ts fi-stack">
+            <EntryForm entry={editing} projects={projects} onCancel={() => setEditing(null)} onSaved={() => { setEditing(null); setMsg('Saved'); load(); }} />
+            <button type="button" className="fi-btn fi-btn-danger" onClick={() => remove(editing)}><Icon name="trash" size={15} /> Delete entry</button>
+          </div>
+        )}
+      </Sheet>
     </div>
   );
 }
