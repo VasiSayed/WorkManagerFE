@@ -434,21 +434,25 @@ function CalendarView({ rows, month, year, onMonth, onEdit }) {
           );
         })}
       </div>
-      {picked && (
-        <div className="fi-card fi-stack" style={{ gap: 8 }}>
-          <div className="fi-row" style={{ justifyContent: 'space-between' }}>
-            <strong style={{ color: '#1B2A4A' }}>{weekday(picked)}, {mdy(picked)} · {fmt(pickedRows.reduce((s, r) => s + r.minutes, 0))}</strong>
-            <Link to={`/timesheet/add?date=${picked}`} className="fi-btn fi-btn-sm"><Icon name="plus" size={14} /> Add time</Link>
+      {/* The tapped day's tasks open in a pop-up (bottom sheet on phones). */}
+      <Sheet open={!!picked} title={picked ? `${weekday(picked)}, ${mdy(picked)}` : ''} onClose={() => setPicked(null)}>
+        {picked && (
+          <div className="ts fi-stack" style={{ gap: 8 }}>
+            <div className="fi-row" style={{ justifyContent: 'space-between' }}>
+              <span className="fi-muted">{pickedRows.length} entr{pickedRows.length === 1 ? 'y' : 'ies'} · <strong style={{ color: '#1B2A4A' }}>{fmt(pickedRows.reduce((s, r) => s + r.minutes, 0))}</strong></span>
+              <Link to={`/timesheet/add?date=${picked}`} className="fi-btn fi-btn-sm fi-btn-dark"><Icon name="plus" size={14} /> Add time</Link>
+            </div>
+            {pickedRows.length === 0 ? <span className="fi-muted">Nothing logged this day.</span> : pickedRows.map((r) => (
+              <button key={r.id} type="button" className="ts-entry ts-entry-btn" onClick={() => { setPicked(null); onEdit(r); }}>
+                <span><span className="ts-proj">{r.project}</span>{r.employee && <span className="fi-muted" style={{ marginLeft: 8 }}>{r.employee}</span>}</span>
+                <span className="ts-entry-time">{r.duration_display}</span>
+                <span className="ts-entry-desc">{r.description}</span>
+              </button>
+            ))}
+            <button type="button" className="fi-btn" onClick={() => setPicked(null)}>Close</button>
           </div>
-          {pickedRows.length === 0 ? <span className="fi-muted">Nothing logged this day.</span> : pickedRows.map((r) => (
-            <button key={r.id} type="button" className="ts-entry ts-entry-btn" onClick={() => onEdit(r)}>
-              <span><span className="ts-proj">{r.project}</span></span>
-              <span className="ts-entry-time">{r.duration_display}</span>
-              <span className="ts-entry-desc">{r.description}</span>
-            </button>
-          ))}
-        </div>
-      )}
+        )}
+      </Sheet>
     </div>
   );
 }
