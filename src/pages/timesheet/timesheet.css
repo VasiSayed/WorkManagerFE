@@ -1,0 +1,42 @@
+/* Timesheet reuses the mobile-first FindIt styles (findit.css) with the Work module's colours. */
+.ts { --fi-accent: #1B2A4A; --fi-accent-bg: #EEF2FA; }
+.ts .fi-btn-primary { background: #C9A84C; border-color: #C9A84C; }
+
+.ts-quick { display: grid; gap: 10px; }
+.ts-quick-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+/* Date inputs have a large built-in minimum width; let them shrink inside the two columns. */
+.ts-quick-row > *, .ts-quick-row input, .ts-quick-row select { min-width: 0; }
+.ts input[type="date"] { min-width: 0; max-width: 100%; }
+.ts-time-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.ts-day { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 14px 2px 6px; }
+.ts-day strong { color: #1B2A4A; font-size: 14px; }
+.ts-entry { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; padding: 12px; border-radius: 14px;
+  background: #fff; border: 1px solid var(--fi-border); align-items: start; }
+.ts-entry + .ts-entry { margin-top: 8px; }
+.ts-entry-desc { grid-column: 1 / -1; font-size: 14px; color: #334155; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ts-entry-time { font-weight: 800; color: #1B2A4A; white-space: nowrap; text-align: right; }
+.ts-proj { display: inline-block; padding: 2px 10px; border-radius: 999px; background: #EEF2FA; color: #1B2A4A; font-size: 12px; font-weight: 700; overflow-wrap: anywhere; }
+.ts-totals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.ts-total { padding: 12px; border-radius: 14px; background: #fff; border: 1px solid var(--fi-border); }
+.ts-total b { display: block; font-size: 20px; color: #1B2A4A; }
+.ts-total small { color: var(--fi-muted); font-size: 12px; font-weight: 700; }
+
+/* Preview table: cards on phones, a real table from 769px */
+.ts-table { width: 100%; border-collapse: collapse; font-size: 13px; background: #fff; }
+.ts-table th { background: #E5E7EB; color: #1B2A4A; text-align: left; padding: 8px 10px; font-weight: 800; border: 1px solid #D1D5DB; white-space: nowrap; }
+.ts-table td { padding: 8px 10px; border: 1px solid #E5E7EB; vertical-align: top; overflow-wrap: anywhere; white-space: pre-wrap; }
+.ts-table td.ts-num, .ts-table th.ts-num { text-align: right; white-space: nowrap; }
+.ts-table tfoot td { background: #F3F4F6; font-weight: 800; }
+.ts-table-wrap { display: none; border-radius: 12px; overflow: hidden; border: 1px solid #D1D5DB; }
+.ts-cards { display: grid; gap: 8px; }
+.ts-err { display: grid; gap: 4px; padding: 10px 12px; border-radius: 12px; background: var(--fi-err-bg); color: var(--fi-err); font-size: 13px; }
+.ts-err li { overflow-wrap: anywhere; }
+
+@media (min-width: 640px) {
+  .ts-totals { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .ts-quick-row.ts-3 { grid-template-columns: 160px minmax(0, 1fr) 200px; }
+}
+@media (min-width: 769px) {
+  .ts-table-wrap { display: block; }
+  .ts-cards { display: none; }
+}

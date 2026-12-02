@@ -8,10 +8,12 @@ export const MODULES = [
     label: "Work",
     icon: "tasks",
     color: "#2980B9",
-    description: "Dashboard, tasks, meetings, notes, documents and emails.",
+    description: "Dashboard, tasks, timesheet, meetings, notes, documents and emails.",
     items: [
       { path: "/dashboard", icon: "home", label: "Dashboard" },
       { path: "/tasks", icon: "tasks", label: "Tasks" },
+      { path: "/timesheet", icon: "clock", label: "Timesheet", end: true },
+      { path: "/timesheet/paste", icon: "clipboard", label: "Paste & PDF" },
       { path: "/meetings", icon: "calendar", label: "Meetings / MOM" },
       { path: "/notes", icon: "note", label: "Notes" },
       { path: "/documents", icon: "files", label: "DMS / Documents" },
