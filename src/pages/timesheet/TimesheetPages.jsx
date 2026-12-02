@@ -19,25 +19,50 @@ const ts = {
   importPaste: (body) => apiRequest(`${TS}/entries/import/`, { method: 'POST', body }),
 };
 
-/** Fetch a PDF (needs the login token) and save it with the server's file name. */
-async function downloadPdf(path, options, fallbackName) {
-  const res = await authFetch(path, options);
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    const err = new Error(body.detail || `Could not make the PDF (HTTP ${res.status})`);
-    err.body = body;
+/** Fetch a PDF (needs the login token), then save it with the server's file name or open it in a new tab. */
+async function downloadPdf(path, options, fallbackName, mode = 'download') {
+  // Open the tab right away (inside the click) so pop-up blockers allow it; fill it when the PDF arrives.
+  const win = mode === 'open' ? window.open('', '_blank') : null;
+  try {
+    const res = await authFetch(path, options);
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      const err = new Error(body.detail || `Could not make the PDF (HTTP ${res.status})`);
+      err.body = body;
+      throw err;
+    }
+    const blob = await res.blob();
+    const match = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') || '');
+    const url = URL.createObjectURL(blob);
+    if (win) {
+      win.location.href = url;
+    } else {
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = match ? match[1] : fallbackName;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+    }
+    setTimeout(() => URL.revokeObjectURL(url), 120000);
+  } catch (err) {
+    if (win) win.close();
     throw err;
   }
-  const blob = await res.blob();
-  const match = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') || '');
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = match ? match[1] : fallbackName;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+/** Download / Open buttons used on the calendar and in the day pop-up. */
+function PdfButtons({ onPdf, label, busy }) {
+  return (
+    <span className="fi-row" style={{ gap: 6, flexWrap: 'nowrap' }}>
+      <button type="button" className="fi-btn fi-btn-sm" onClick={() => onPdf('download')} disabled={busy} title={`Download PDF · ${label}`} aria-label={`Download PDF for ${label}`}>
+        <Icon name="download" size={16} />
+      </button>
+      <button type="button" className="fi-btn fi-btn-sm" onClick={() => onPdf('open')} disabled={busy} title={`Open PDF · ${label}`} aria-label={`Open PDF for ${label}`}>
+        <Icon name="eye" size={16} />
+      </button>
+    </span>
+  );
 }
 
 /* ── Dates & durations (same rules as the server) ── */
@@ -392,8 +417,12 @@ function KanbanView({ rows, onEdit }) {
   );
 }
 
-function CalendarView({ rows, month, year, onMonth, onEdit }) {
+function CalendarView({ rows, month, year, onMonth, onEdit, onPdf }) {
   const [picked, setPicked] = useState(null);
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
   const byDate = useMemo(() => {
     const map = {};
     rows.forEach((r) => { (map[r.date] = map[r.date] || []).push(r); });
@@ -406,7 +435,14 @@ function CalendarView({ rows, month, year, onMonth, onEdit }) {
   const max = Math.max(60, ...Object.values(byDate).map((list) => list.reduce((s, r) => s + r.minutes, 0)));
   const today = todayIso();
   const pickedRows = picked ? byDate[picked] || [] : [];
-  useEffect(() => { setPicked(null); }, [month, year]);
+  useEffect(() => { setPicked(null); setSelected([]); }, [month, year]);
+  const toggle = (key) => setSelected((s) => (s.includes(key) ? s.filter((k) => k !== key) : [...s, key].sort()));
+  const pdf = async (dates, mode) => {
+    setBusy(true); setError('');
+    try { await onPdf(dates, mode); } catch (err) { setError(err.message); } finally { setBusy(false); }
+  };
+  const loggedDays = Object.keys(byDate).sort();
+  const selectionLabel = selected.length ? `${selected.length} selected day${selected.length === 1 ? '' : 's'}` : `${MONTHS[month - 1]} ${year}`;
 
   return (
     <div className="fi-stack">
@@ -415,6 +451,21 @@ function CalendarView({ rows, month, year, onMonth, onEdit }) {
         <strong style={{ color: '#1B2A4A', fontSize: 16 }}>{MONTHS[month - 1]} {year}</strong>
         <button type="button" className="fi-btn fi-btn-sm" onClick={() => onMonth(1)} aria-label="Next month"><Icon name="arrowRight" size={15} /></button>
       </div>
+      <div className="ts-cal-tools">
+        <span className="fi-row" style={{ gap: 6 }}>
+          <button type="button" className="fi-chip" aria-pressed={selecting} onClick={() => { setSelecting((v) => !v); setSelected([]); }}>
+            {selecting ? 'Done selecting' : 'Select days'}
+          </button>
+          {selecting && <button type="button" className="fi-chip" onClick={() => setSelected(loggedDays)} disabled={!loggedDays.length}>All logged</button>}
+          {selecting && selected.length > 0 && <button type="button" className="fi-chip" onClick={() => setSelected([])}>Clear</button>}
+        </span>
+        <span className="fi-row" style={{ gap: 6, flexWrap: 'nowrap' }}>
+          <span className="fi-muted" style={{ fontSize: 12 }}>PDF: {selectionLabel}</span>
+          <PdfButtons label={selectionLabel} busy={busy} onPdf={(mode) => pdf(selected.length ? selected : null, mode)} />
+        </span>
+      </div>
+      {selecting && <div className="fi-muted" style={{ fontSize: 12 }}>Tap days to pick them, then download or open the PDF.</div>}
+      {error && <div className="fi-error">{error}</div>}
       <div className="ts-cal">
         {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => <div key={d} className="ts-cal-dow">{d}</div>)}
         {cells.map((day, i) => {
@@ -424,10 +475,12 @@ function CalendarView({ rows, month, year, onMonth, onEdit }) {
           const minutes = list.reduce((s, r) => s + r.minutes, 0);
           const strength = minutes ? 0.12 + 0.55 * (minutes / max) : 0;
           return (
-            <button key={key} type="button" className="ts-cal-day" aria-pressed={picked === key} onClick={() => setPicked(picked === key ? null : key)}
+            <button key={key} type="button" className="ts-cal-day" aria-pressed={selecting ? selected.includes(key) : picked === key}
+              data-selected={selecting && selected.includes(key) ? 'true' : undefined}
+              onClick={() => (selecting ? toggle(key) : setPicked(picked === key ? null : key))}
               style={{ background: minutes ? `rgba(201,168,76,${strength})` : undefined, outline: key === today ? '2px solid #1B2A4A' : undefined }}
               aria-label={`${MONTHS[month - 1]} ${day}: ${minutes ? fmt(minutes) : 'nothing logged'}`}>
-              <span className="ts-cal-num">{day}</span>
+              <span className="ts-cal-num">{day}{selecting && selected.includes(key) && <span className="ts-cal-tick">✓</span>}</span>
               {minutes > 0 && <span className="ts-cal-hours">{(minutes / 60).toFixed(minutes % 60 ? 1 : 0)}h</span>}
               {list.length > 0 && <span className="ts-cal-count">{list.length}</span>}
             </button>
@@ -440,7 +493,10 @@ function CalendarView({ rows, month, year, onMonth, onEdit }) {
           <div className="ts fi-stack" style={{ gap: 8 }}>
             <div className="fi-row" style={{ justifyContent: 'space-between' }}>
               <span className="fi-muted">{pickedRows.length} entr{pickedRows.length === 1 ? 'y' : 'ies'} · <strong style={{ color: '#1B2A4A' }}>{fmt(pickedRows.reduce((s, r) => s + r.minutes, 0))}</strong></span>
-              <Link to={`/timesheet/add?date=${picked}`} className="fi-btn fi-btn-sm fi-btn-dark"><Icon name="plus" size={14} /> Add time</Link>
+              <span className="fi-row" style={{ gap: 6 }}>
+                {pickedRows.length > 0 && <PdfButtons label={mdy(picked)} busy={busy} onPdf={(mode) => pdf([picked], mode)} />}
+                <Link to={`/timesheet/add?date=${picked}`} className="fi-btn fi-btn-sm fi-btn-dark"><Icon name="plus" size={14} /> Add time</Link>
+              </span>
             </div>
             {pickedRows.length === 0 ? <span className="fi-muted">Nothing logged this day.</span> : pickedRows.map((r) => (
               <button key={r.id} type="button" className="ts-entry ts-entry-btn" onClick={() => { setPicked(null); onEdit(r); }}>
@@ -512,6 +568,12 @@ export function TimesheetPage() {
     } catch (err) { setError(err.message); }
     finally { setExporting(false); }
   };
+  /** dates: list of YYYY-MM-DD picked on the calendar, or null for the whole shown period. */
+  const pdfFor = async (dates, mode) => {
+    const base = dates ? { period: 'days', dates: dates.join(',') } : periodParams(period);
+    const q = new URLSearchParams(Object.entries({ ...base, search: term, project }).filter(([, v]) => v !== '' && v !== undefined && v !== null));
+    await downloadPdf(`${TS}/entries/export/?${q}`, {}, 'Timesheet.pdf', mode);
+  };
   const remove = async (row) => {
     if (!window.confirm(`Delete this entry (${row.date_display}, ${row.duration_display})?`)) return;
     try { await ts.remove(row.id); setEditing(null); setMsg('Entry deleted'); await load(); } catch (err) { setError(getErrorMessage(err)); }
@@ -568,7 +630,7 @@ export function TimesheetPage() {
       ) : view === 'kanban' ? (
         <KanbanView rows={rows} onEdit={setEditing} />
       ) : (
-        <CalendarView rows={rows} month={period.month} year={period.year} onMonth={moveMonth} onEdit={setEditing} />
+        <CalendarView rows={rows} month={period.month} year={period.year} onMonth={moveMonth} onEdit={setEditing} onPdf={pdfFor} />
       )}
       {count > rows.length && <div className="fi-muted">Showing the first {rows.length} of {count}. Narrow the filters to see the rest.</div>}
 

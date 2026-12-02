@@ -60,6 +60,9 @@
 .ts-cal-day[aria-pressed="true"] { border-color: #1B2A4A; box-shadow: 0 0 0 2px #1B2A4A inset; }
 .ts-cal-num { font-size: 12px; font-weight: 700; color: #334155; }
 .ts-cal-hours { font-size: 12px; font-weight: 800; color: #1B2A4A; }
+.ts-cal-tools { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ts-cal-day[data-selected="true"] { border: 2px solid #C9A84C; box-shadow: 0 0 0 2px #C9A84C inset; }
+.ts-cal-tick { margin-left: 4px; color: #9B7A2A; font-weight: 900; }
 .ts-cal-count { position: absolute; top: 4px; right: 5px; font-size: 10px; color: var(--fi-muted); }
 
 @media (min-width: 640px) {
