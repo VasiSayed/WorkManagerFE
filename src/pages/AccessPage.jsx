@@ -3,6 +3,7 @@ import { apiRequest, getErrorMessage, getStoredUser } from '../api/client';
 import { Icon } from '../components/Icons';
 import { refreshAppUser, useAppUser } from '../modules';
 import { T } from '../theme';
+import AddPersonForm from './AddPersonForm';
 
 /** Admin: tick which modules each person can use. Works the same on phone and desktop (one card per person). */
 export default function AccessPage() {
@@ -10,7 +11,9 @@ export default function AccessPage() {
   const [search, setSearch] = useState('');
   const [saving, setSaving] = useState(null);
   const [error, setError] = useState('');
-  const me = useAppUser() || getStoredUser() || {};
+  const [adding, setAdding] = useState(false);
+  const [notice, setNotice] = useState('');
+  const me =useAppUser() || getStoredUser() || {};
 
   const load = async () => {
     setError('');
@@ -44,10 +47,29 @@ export default function AccessPage() {
 
   return (
     <div style={{ maxWidth: 900, margin: '0 auto' }}>
-      <h1 style={{ fontSize: 22, fontWeight: 800, color: T.navy }}>Users & Access</h1>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+        <h1 style={{ fontSize: 22, fontWeight: 800, color: T.navy }}>Users & Access</h1>
+        {!adding && (
+          <button type="button" onClick={() => { setAdding(true); setNotice(''); }}
+            style={{ minHeight: 44, padding: '0 16px', borderRadius: 12, border: 0, background: T.gold, color: '#fff', fontWeight: 800,
+              cursor: 'pointer', fontFamily: 'inherit', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <Icon name="plus" size={16} /> Add person
+          </button>
+        )}
+      </div>
       <p style={{ fontSize: 13, color: T.slateLight, margin: '4px 0 16px', lineHeight: 1.5 }}>
-        Tap a module to switch it on or off for that person. They only see the modules that are on. New sign-ups start with none.
+        Add people with “Add person”, or tap a module below to switch it on or off. They only see the modules that are on. New sign-ups start with none.
       </p>
+      {adding && data && (
+        <AddPersonForm modules={data.modules} onCancel={() => setAdding(false)}
+          onCreated={(user) => {
+            setData((d) => ({ ...d, users: [user, ...d.users] }));
+            setAdding(false);
+            setSearch('');
+            setNotice(`${user.full_name || user.email} was added. They can sign in with ${user.email} and the password you set.`);
+          }} />
+      )}
+      {notice && <div style={{ padding: '10px 12px', borderRadius: 10, background: T.successBg, color: T.success, fontSize: 13, marginBottom: 12 }}>{notice}</div>}
       {error && <div style={{ padding: '10px 12px', borderRadius: 10, background: T.errorBg, color: T.error, fontSize: 13, marginBottom: 12 }}>{error}</div>}
       <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name or email" aria-label="Search users"
         style={{ width: '100%', padding: '12px 14px', borderRadius: 12, border: `1px solid ${T.border}`, fontSize: 15, marginBottom: 14, fontFamily: 'inherit' }} />
